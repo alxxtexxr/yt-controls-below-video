@@ -1,9 +1,8 @@
 # YouTube Player Controls Below the Video
 
 A userscript (run with Userscripts, Tampermonkey or Violentmonkey) that moves
-YouTube's player control bar out of the video frame and parks it in a strip
-underneath, so it stops covering the video. Runs on watch pages only
-(`youtube.com/watch`).
+YouTube's player control bar below the video, so it stops covering the picture.
+Runs on watch pages only (`youtube.com/watch`).
 
 ## Preview
 
@@ -11,8 +10,8 @@ underneath, so it stops covering the video. Runs on watch pages only
 
 ![YouTube player with the control bar overlaid on the video](images/before.jpg)
 
-**After:** the control bar moved into its own strip below the video, so the
-whole frame stays visible.
+**After:** the control bar now sits below the video, no longer covering the
+picture.
 
 ![YouTube player with the control bar below the video](images/after.jpg)
 
