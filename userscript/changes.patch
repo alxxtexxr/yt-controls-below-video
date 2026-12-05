@@ -1,0 +1,140 @@
+--- upstream-0.1.21.2.user.js.txt
++++ yt-controls-below-video.user.js
+@@ -1,6 +1,6 @@
+ // ==UserScript==
+-// @name         Youtube Player Controls below Video (Pinned & Gradient Removed)
+-// @name:ja      Youtube Player Controls below Video (Pinned & Gradient Removed)
++// @name         YouTube Player Controls Below the Video
++// @name:ja      YouTube Player Controls Below the Video
+ // @description  Always display the YouTube player controls, move them below the video, and remove the top and bottom gradient overlays. Fork of CY Fung's script. 
+ // @description:ja YouTubeプレイヤーの操作ボタンを常に表示し動画の下に移動して、上部・下部のグラデーションオーバーレイを削除します。CY Fung氏のスクリプトのフォーク版です。
+ // @namespace    Userscript
+@@ -11,8 +11,8 @@
+ // @author       anon00 (Original by CY Fung)
+ // @license      MIT
+ // @run-at       document-start
+-// @downloadURL https://update.greasyfork.org/scripts/595894/Youtube%20Player%20Controls%20below%20Video%20%28Pinned%20%20Gradient%20Removed%29.user.js
+-// @updateURL https://update.greasyfork.org/scripts/595894/Youtube%20Player%20Controls%20below%20Video%20%28Pinned%20%20Gradient%20Removed%29.meta.js
++// @downloadURL and @updateURL are deliberately omitted: pulling an update from
++// Greasyfork would overwrite the local patches. See userscript/CHANGES.md.
+ // ==/UserScript==
+ 
+ (() => {
+@@ -28,7 +28,8 @@
+   /* コントローラーとシークバーを常に表示させる */
+ .html5-video-player.ytp-autohide .ytp-chrome-bottom {
+     opacity: 1 !important;
+-    bottom: calc( var(--yt8447-height) * -1 - var(--yy8446-offset-y1) ) !important;
++    top: 100% !important;
++    bottom: auto !important;
+ }
+ 
+ /* マウスカーソル自体も動画の上で消えないようにする */
+@@ -71,21 +72,67 @@
+   }
+ 
+   .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chrome-bottom {
+-      bottom: calc( var(--yt8447-height) * -1 - var(--yy8446-offset-y1) );
++      /* Pin the bar's top edge to the player's bottom edge. This replaces
++         bottom: -Npx, where N was a measured bar height + fudge: that number
++         went stale whenever the layout changed and the bar crept back up onto
++         the video. top: 100% needs no measurement and cannot drift.
++         Deliberately no offset: the progress bar grows taller on hover and
++         that growth is upward, so any added gap gets eaten and the bar ends
++         up overlapping the video while hovering. Flush survives hovering. */
++      top: 100% !important;
++      bottom: auto !important;
++      /* YouTube writes a stale px width inline (e.g. 829px on a 640px
++         player). Resolve it in CSS instead, so it tracks the player on
++         every layout rather than waiting for YouTube's JS to re-run.
++         Flush to the player edges: the stock 12px inset is invisible while
++         the bar overlays the video, but reads as a gap once the bar sits on
++         its own strip below the video. */
++      left: 0 !important;
++      right: 0 !important;
++      width: auto !important;
+   }
+ 
++  /* Carries its own stale inline px width; 100% of the (now correct)
++     progress-bar container. */
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chapter-hover-container {
++      width: 100% !important;
++      margin-left: 0 !important;
++      margin-right: 0 !important;
++  }
++
++  /* Square off the seek bar. YouTube rounds it into a pill; flush against the
++     player edges a rounded cap reads as a notch, so drop the radius at every
++     level that carries one. */
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-progress-bar,
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-progress-list,
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-play-progress,
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-load-progress,
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-hover-progress,
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-progress-bar-container {
++      border-radius: 0 !important;
++  }
++
++  /* YouTube styles the played portion with
++       linear-gradient(90deg, rgb(255,0,51) 80%, rgb(255,39,145))
++     on live/DVR content: solid red to 80%, then a ramp to pink. Drop the
++     image and pin one flat colour so the bar reads as a single solid run. */
++  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-play-progress {
++      background-image: none !important;
++      background-color: rgb(255, 0, 51) !important;
++  }
++
+   .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-tooltip.ytp-bottom {
+       margin-top: calc( var(--yt8447-height) + var(--yy8446-offset-y1) );
+   }
+ 
+   .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chrome-bottom::before {
+       position: absolute;
+-      left: -12px;
+-      right: -12px;
++      left: 0;
++      right: 0;
+       content: '';
+       display: block;
+       bottom: 0px;
+-      top: calc( -5px - ( var(--yy8446-offset-y1) - 4px ) ); /* actual size 51px instead of 52px */
++      top: 0;
+       background-color: var(--yt8447-chrome-background, transparent);
+       z-index: -1;
+       transform: translateZ(-1px);
+@@ -154,7 +201,7 @@
+   `;
+ 
+   let mState = 0;
+-  async function main(evt) {
++  async function main(_evt) {
+     try {
+       await Promise.resolve();
+       if (mState === 0) {
+@@ -179,6 +226,19 @@
+         else if (ytdFlexy.matches('[hidden] ytd-watch-flexy')) isValid = false;
+ 
+         ytdFlexy.classList.toggle(SCRIPT_CLASSNAME, isValid);
++
++        // The bar's real height is not a constant: it is 52px on some players
++        // and 59px on others, and it changes with layout/mode. The hardcoded
++        // --yt8447-height therefore under-shoots and the bar ends up clipping
++        // the bottom few px of the video. Measure it instead, and derive the
++        // gap below the player from it so the page content still clears.
++        const chromeBottom = ytdFlexy.querySelector('#movie_player .ytp-chrome-bottom');
++        const barHeight = chromeBottom ? chromeBottom.offsetHeight : 0;
++        if (barHeight > 0 && ytdFlexy.dataset.yt8447BarHeight !== String(barHeight)) {
++          ytdFlexy.dataset.yt8447BarHeight = String(barHeight);
++          ytdFlexy.style.setProperty('--yt8447-height', barHeight + 'px');
++          ytdFlexy.style.setProperty('--yt8446-gap', (barHeight + 20) + 'px');
++        }
+       }
+     } catch (e) { console.log(e) }
+ 
+@@ -186,4 +246,5 @@
+ 
+   document.addEventListener('yt-navigate-finish', main, false);
+   document.addEventListener('yt-page-data-fetched', main, false);
++  window.addEventListener('resize', main, { passive: true });
+ })();
+\ No newline at end of file
