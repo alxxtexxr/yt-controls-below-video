@@ -5,6 +5,17 @@ YouTube's player control bar out of the video frame and parks it in a strip
 underneath, so it stops covering the video. Runs on watch pages only
 (`youtube.com/watch`).
 
+## Preview
+
+**Before:** the control bar covers the bottom of the video.
+
+![YouTube player with the control bar overlaid on the video](images/before.jpg)
+
+**After:** the control bar moved into its own strip below the video, so the
+whole frame stays visible.
+
+![YouTube player with the control bar below the video](images/after.jpg)
+
 ## Installing
 
 You need a userscript manager for your browser; pick one of the options below.
