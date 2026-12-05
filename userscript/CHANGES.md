@@ -51,28 +51,57 @@ idle.
 > `--yt8447-height`. That worked until the next layout change invalidated the
 > cached value and the overlap returned. `top: 100%` is the durable version.
 
-## 2. Width: resolve it in CSS, not inline
+## 2. Width: leave YouTube's width alone
 
-**Symptom:** the bar did not match the player width, observed as an inline
+**Symptom (a):** the bar did not match the player width, observed as an inline
 `829px` on a `640px` player, and later `1024px` on an `853px` player.
 
-**Cause:** YouTube writes a pixel width inline from JS and does not re-run it
-when the layout changes. The value goes stale.
+**Symptom (b):** the red ball stopped sitting at the end of the red bar. It sat
+left of it, by more the further into the video.
 
-**Fix:**
+**Cause of (a):** YouTube writes a pixel width inline from JS and does not
+re-run it when the layout changes without a window resize. The value goes
+stale. That is fixed in JS now (see 6.3), by asking the player to re-measure.
 
-```css
-left: 0 !important;
-right: 0 !important;
-width: auto !important;
-```
+**Cause of (b):** YouTube does not position the red bar and the ball the same
+way.
 
-With both offsets set, the width resolves in CSS on every layout, so it tracks
-the player instead of waiting for YouTube's JS.
+* `.ytp-play-progress` (the red bar) is full width with
+  `transform: scaleX(<fraction>)`, i.e. `<fraction> * barBoxWidth`.
+* `.ytp-scrubber-container` (the ball) is `left: -6px` with
+  `transform: translateX(<px>)`, and that px is `<fraction> * internalWidth`,
+  computed in JS.
 
-`left: 0` is deliberate: upstream inherits YouTube's 12px inset, which is
-invisible while the bar floats over video but reads as a gap at each end once
-the bar sits on its own strip.
+`internalWidth` is the player width minus the two 12px insets: the width of
+YouTube's own bar box. It is a number in JS, not something CSS can change.
+
+Every attempt to make the bar reach the player's edges therefore desyncs the
+two, by `fraction * 24px`:
+
+| what we did to the box | bar | ball | click-to-seek |
+|---|---|---|---|
+| `left:0; right:0; width:auto` (wider box) | flush | lags behind | jumps ahead |
+| `scaleX(playerWidth / barWidth)` | flush | correct | jumps ahead |
+| nothing (YouTube's own width) | 12px inset | correct | correct |
+
+Measured with the wider box: 11.5px behind at 48% of a 640px player, and 17.5px
+behind at 73% of a 1061px player. The 73% screenshot is what started this
+change.
+
+**Fix:** do not touch the width at all. No `left`, no `right`, no `width`, no
+`transform` on `.ytp-chrome-bottom`. The bar keeps YouTube's own box, so the
+ball, the red bar, the hover preview and the seek maths all agree by
+construction, at every position in the video.
+
+**Cost:** the bar stops 12px short of each player edge. That is YouTube's stock
+inset; it is visible now that the bar sits on its own strip instead of over the
+video. It is the price of the ball sitting exactly on the end of the red bar.
+Tried and rejected as alternatives: widening the box (ball lags), scaling the
+box (ball is fine, but clicking the bar seeks ~4% ahead of the cursor, because
+seeking divides `clientX` by `internalWidth`).
+
+`::before` (the background strip) still reaches past the box with
+`left: -12px; right: -12px` so the strip keeps spanning the whole player.
 
 ## 3. `.ytp-chapter-hover-container` width
 
@@ -92,15 +121,17 @@ margin-right: 0 !important;
 no inline width and fill their parent, so they self-correct once the bar is
 right.
 
-## 4. Square off the seek bar
+## 4. Border radius: keep YouTube's
 
-**Symptom:** rounded cap on the end of the progress bar looked like a notch
-once the bar was flush with the player edges.
+Upstream had no rule here. An earlier revision squared the bar off
+(`border-radius: 0 !important` on `.ytp-progress-bar`, `.ytp-progress-list`,
+`.ytp-play-progress`, `.ytp-load-progress`, `.ytp-hover-progress` and
+`.ytp-progress-bar-container`) because a rounded cap read as a notch while the
+bar was stretched flush to the player edges.
 
-**Fix:** `border-radius: 0 !important` on `.ytp-progress-bar`,
-`.ytp-progress-list`, `.ytp-play-progress`, `.ytp-load-progress`,
-`.ytp-hover-progress` and `.ytp-progress-bar-container`; any of them may carry
-the rounding.
+That is gone. The bar is inset again (2), so the stock radius is correct and
+there is no reason to override it. Nothing in this script touches
+`border-radius` now.
 
 ## 5. Flat play progress
 
@@ -124,7 +155,9 @@ background-color: rgb(255, 0, 51) !important;
 
 Only affects live streams; normal videos were already flat red.
 
-## 6. Measure the bar height (JS), for page spacing only
+## 6. Measurements (JS)
+
+### 6.1. Bar height, for page spacing only
 
 Upstream's `#below` margin, tooltip offset and settings-menu offset all derive
 from `--yt8447-height`. With the bar's real height varying (52px vs 59px), those
@@ -135,8 +168,26 @@ This is **page spacing only**: the bar's own position comes from `top: 100%`
 (change 1) and does not depend on this number, so a stale value here is
 cosmetic rather than a bug.
 
-Also added `window.addEventListener('resize', main)` so the measurement
-refreshes, and renamed the unused `evt` parameter to `_evt`.
+### 6.2. Nothing for the scrubber
+
+The scrubber needs no measurement, because the bar keeps YouTube's width (2).
+
+### 6.3. Keeping those numbers fresh
+
+* `window.addEventListener('resize', main)`.
+* A `ResizeObserver` on `#movie_player`. Window resizes are not the only thing
+  that changes the player size: theater mode, a new video with another aspect
+  ratio, and the columns settling after a navigation all do, without a resize
+  event. Watching the bar itself is wrong — it grows taller on hover, and
+  re-measuring then shifts the page under the cursor.
+* A synthetic `window.dispatchEvent(new Event('resize'))` when YouTube's inline
+  bar width does not match `playerWidth - 24` (more than 2px off), which is how
+  symptom (a) in 2 comes back. The player re-measures itself and rewrites the
+  width (verified: 616px -> 476px when the player becomes 500px). A flag keeps
+  it to one nudge until the numbers agree, so it cannot loop with our own
+  resize listener.
+
+Also renamed the unused `evt` parameter to `_evt`.
 
 ---
 

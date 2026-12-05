@@ -30,7 +30,7 @@
  }
  
  /* マウスカーソル自体も動画の上で消えないようにする */
-@@ -71,21 +72,67 @@
+@@ -71,21 +72,70 @@
    }
  
    .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chrome-bottom {
@@ -44,36 +44,37 @@
 +         up overlapping the video while hovering. Flush survives hovering. */
 +      top: 100% !important;
 +      bottom: auto !important;
-+      /* YouTube writes a stale px width inline (e.g. 829px on a 640px
-+         player). Resolve it in CSS instead, so it tracks the player on
-+         every layout rather than waiting for YouTube's JS to re-run.
-+         Flush to the player edges: the stock 12px inset is invisible while
-+         the bar overlays the video, but reads as a gap once the bar sits on
-+         its own strip below the video. */
-+      left: 0 !important;
-+      right: 0 !important;
-+      width: auto !important;
++      /* The width is deliberately left alone: no left, right or width here.
++
++         YouTube places the red bar with scaleX(<fraction>) of the bar box, but
++         the ball with translateX(<px>) where the px is
++         <fraction> * internalWidth, and internalWidth is the player width
++         minus the 12px insets, i.e. the width of YouTube's own bar box. It is
++         a number in JS, not something CSS can change. Any box that is not
++         exactly that wide desyncs the two:
++
++           wider box  -> red bar runs past the ball, and clicks seek ahead
++                         of the cursor, both by (fraction * 24px)
++           scaleX()   -> fixes the ball but skews click-to-seek the same way
++
++         So the bar keeps YouTube's own width. Cost: the bar stops 12px short
++         of each player edge (YouTube's stock inset). That is the price of the
++         ball sitting exactly on the end of the red bar, and exact seeking. */
    }
  
-+  /* Carries its own stale inline px width; 100% of the (now correct)
-+     progress-bar container. */
++  /* Carries its own copy of the bar width, and it can go stale (see 2).
++     100% of the bar box is what the ball's px position is computed against,
++     so pin it to that rather than to whatever px value is inline. */
 +  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chapter-hover-container {
 +      width: 100% !important;
 +      margin-left: 0 !important;
 +      margin-right: 0 !important;
 +  }
 +
-+  /* Square off the seek bar. YouTube rounds it into a pill; flush against the
-+     player edges a rounded cap reads as a notch, so drop the radius at every
-+     level that carries one. */
-+  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-progress-bar,
-+  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-progress-list,
-+  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-play-progress,
-+  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-load-progress,
-+  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-hover-progress,
-+  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-progress-bar-container {
-+      border-radius: 0 !important;
-+  }
++  /* No border-radius override: the bar keeps YouTube's own pill ends. That
++     only looked wrong while the bar was stretched flush to the player edges,
++     where a rounded cap read as a notch. The bar is inset again (see the
++     .ytp-chrome-bottom block), so the stock radius is correct. */
 +
 +  /* YouTube styles the played portion with
 +       linear-gradient(90deg, rgb(255,0,51) 80%, rgb(255,39,145))
@@ -90,10 +91,10 @@
  
    .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chrome-bottom::before {
        position: absolute;
--      left: -12px;
--      right: -12px;
-+      left: 0;
-+      right: 0;
++      /* The bar box is inset 12px from the player on each side; reach past it
++         so the background strip still spans the full player width. */
+       left: -12px;
+       right: -12px;
        content: '';
        display: block;
        bottom: 0px;
@@ -102,36 +103,90 @@
        background-color: var(--yt8447-chrome-background, transparent);
        z-index: -1;
        transform: translateZ(-1px);
-@@ -154,7 +201,7 @@
+@@ -154,7 +204,72 @@
    `;
  
    let mState = 0;
 -  async function main(evt) {
++  let nudgePending = false;
++  let observedPlayer = null;
++
++  // Layout changes that are not window resizes (theater mode, the columns
++  // settling after a navigation, a new video with another aspect ratio) leave
++  // YouTube's inline bar width stale, which shows up as a bar wider or
++  // narrower than the player. The player element is the one thing that changes
++  // size in all of those cases, so watch it. Deliberately not the bar itself:
++  // it grows taller on hover, which would re-measure and shift the page under
++  // the cursor.
++  const barObserver = typeof ResizeObserver === 'function'
++    ? new ResizeObserver(() => {
++      const ytdFlexy = document.querySelector('ytd-watch-flexy');
++      if (ytdFlexy !== null) measureBar(ytdFlexy);
++    })
++    : null;
++
++  // Measure the bar and feed the numbers the CSS needs.
++  // offsetWidth/offsetHeight are the untransformed layout box, so the scale
++  // applied in CSS does not feed back into these measurements.
++  function measureBar(ytdFlexy) {
++    const player = ytdFlexy.querySelector('#movie_player');
++    const chromeBottom = player && player.querySelector('.ytp-chrome-bottom');
++    if (!player || !chromeBottom) return;
++
++    if (barObserver && observedPlayer !== player) {
++      barObserver.disconnect();
++      barObserver.observe(player);
++      observedPlayer = player;
++    }
++
++    // The bar's real height is not a constant: it is 52px on some players and
++    // 59px on others, and it changes with layout/mode. The hardcoded
++    // --yt8447-height therefore under-shoots and the bar ends up clipping the
++    // bottom few px of the video. Measure it instead, and derive the gap below
++    // the player from it so the page content still clears.
++    const barHeight = chromeBottom.offsetHeight;
++    if (barHeight > 0 && ytdFlexy.dataset.yt8447BarHeight !== String(barHeight)) {
++      ytdFlexy.dataset.yt8447BarHeight = String(barHeight);
++      ytdFlexy.style.setProperty('--yt8447-height', barHeight + 'px');
++      ytdFlexy.style.setProperty('--yt8446-gap', (barHeight + 20) + 'px');
++    }
++
++    // YouTube writes the bar width inline from JS and does not re-run it when
++    // the layout changes without a window resize, so it can be stale (e.g.
++    // 829px on a 640px player) and the bar no longer matches the player. A
++    // synthetic resize makes the player re-measure itself and rewrite it
++    // (616px -> 476px when the player becomes 500px).
++    //
++    // This only fixes the bar's width; the ball and the red bar are positioned
++    // from the same number, so they stay aligned with each other either way.
++    const playerWidth = player.clientWidth;
++    const barWidth = chromeBottom.offsetWidth;
++    if (playerWidth <= 0 || barWidth <= 0) return;
++
++    if (Math.abs(barWidth - (playerWidth - 24)) > 2) {
++      if (!nudgePending) {
++        nudgePending = true;
++        window.dispatchEvent(new Event('resize'));
++      }
++    } else {
++      nudgePending = false;
++    }
++  }
++
 +  async function main(_evt) {
      try {
        await Promise.resolve();
        if (mState === 0) {
-@@ -179,6 +226,19 @@
+@@ -179,6 +294,8 @@
          else if (ytdFlexy.matches('[hidden] ytd-watch-flexy')) isValid = false;
  
          ytdFlexy.classList.toggle(SCRIPT_CLASSNAME, isValid);
 +
-+        // The bar's real height is not a constant: it is 52px on some players
-+        // and 59px on others, and it changes with layout/mode. The hardcoded
-+        // --yt8447-height therefore under-shoots and the bar ends up clipping
-+        // the bottom few px of the video. Measure it instead, and derive the
-+        // gap below the player from it so the page content still clears.
-+        const chromeBottom = ytdFlexy.querySelector('#movie_player .ytp-chrome-bottom');
-+        const barHeight = chromeBottom ? chromeBottom.offsetHeight : 0;
-+        if (barHeight > 0 && ytdFlexy.dataset.yt8447BarHeight !== String(barHeight)) {
-+          ytdFlexy.dataset.yt8447BarHeight = String(barHeight);
-+          ytdFlexy.style.setProperty('--yt8447-height', barHeight + 'px');
-+          ytdFlexy.style.setProperty('--yt8446-gap', (barHeight + 20) + 'px');
-+        }
++        measureBar(ytdFlexy);
        }
      } catch (e) { console.log(e) }
  
-@@ -186,4 +246,5 @@
+@@ -186,4 +303,5 @@
  
    document.addEventListener('yt-navigate-finish', main, false);
    document.addEventListener('yt-page-data-fetched', main, false);
