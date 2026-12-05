@@ -103,13 +103,13 @@ seeking divides `clientX` by `internalWidth`).
 `::before` (the background strip) still reaches past the box with
 `left: -12px; right: -12px` so the strip keeps spanning the whole player.
 
-## 3. `.ytp-chapter-hover-container` width
+## 3. Chapters: no rule on `.ytp-chapter-hover-container` (a rule was removed)
 
-**Symptom:** chapter hover region did not match the bar.
+**Symptom:** on a video **with chapters** the bar was drawn many times over,
+one full-width red bar per chapter, stacked downward like a barcode, with the
+control buttons pushed down and the page content shoved along with them.
 
-**Cause:** it carries its own copy of the same stale inline pixel width.
-
-**Fix:**
+**Cause:** an earlier revision of this script forced
 
 ```css
 width: 100% !important;
@@ -117,9 +117,33 @@ margin-left: 0 !important;
 margin-right: 0 !important;
 ```
 
-`.ytp-progress-bar-container` and `.ytp-progress-bar` need no rule: they have
-no inline width and fill their parent, so they self-correct once the bar is
-right.
+on `.ytp-chapter-hover-container`, on the theory that its inline pixel width
+was a stale copy of the bar width (symptom (a) in 2). That theory was wrong.
+On a chaptered video there is **one** `.ytp-chapter-hover-container` per
+chapter, laid out as `float: left`, and each carries its own inline
+`width: <that chapter's px>; margin-right: 4px`. YouTube computes them from
+the bar width, so they are correct whenever the bar width is correct.
+
+Forcing `width: 100%` makes every chapter a full-width float, so each one
+takes its own line. The chapter container is 6px tall, so the rows land at a
+6px pitch: an 11-chapter video draws 11 rows, and the played portion is
+painted once per row. That is the "bar doubling into many bars" report.
+
+**Fix:** delete the rule. There is deliberately no replacement, only a comment
+in the script so it does not come back.
+
+**Verified** on a real chaptered video (`cMx139eTxoc`, 11 chapters) against
+stock YouTube in the same viewport:
+
+| | chapter rows | chapter widths | `.ytp-progress-list` |
+|---|---|---|---|
+| stock | 1 | 144, 51, 58, 75, 98, 70, 99, 38, 81, 59, 43 | 144x4 |
+| with the rule | 11, at 6px pitch | 856 each (all 100%) | 856x4 |
+| rule removed | 1 | identical to stock | 144x4 |
+
+`.ytp-progress-bar-container` and `.ytp-progress-bar` need no rule either: they
+have no inline width and fill their parent, so they self-correct once the bar
+is right.
 
 ## 4. Border radius: keep YouTube's
 

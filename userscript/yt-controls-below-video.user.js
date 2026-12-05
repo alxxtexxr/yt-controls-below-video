@@ -99,14 +99,24 @@
          ball sitting exactly on the end of the red bar, and exact seeking. */
   }
 
-  /* Carries its own copy of the bar width, and it can go stale (see 2).
-     100% of the bar box is what the ball's px position is computed against,
-     so pin it to that rather than to whatever px value is inline. */
-  .${SCRIPT_CLASSNAME}:not([fullscreen]) ytd-player#ytd-player .ytp-chapter-hover-container {
-      width: 100% !important;
-      margin-left: 0 !important;
-      margin-right: 0 !important;
-  }
+  /* Nothing here for .ytp-chapter-hover-container, on purpose.
+
+     An earlier revision forced width: 100% !important and margin: 0
+     !important on it, on the assumption that its inline px width was a stale
+     copy of the bar width. It is not: on a video with chapters there is one
+     .ytp-chapter-hover-container per chapter, float: left, with its own
+     inline width (that chapter's px) and margin-right: 4px. YouTube derives
+     them from the bar width itself.
+
+     Forcing 100% turns every chapter into a full-width float, so each one
+     takes its own line. On an 11-chapter video the bar grows 11 rows tall and
+     the play progress is painted once per row: the stacked/duplicated bar
+     reported as "the bar is doubling into many bars". The inline px widths
+     only go stale if the bar width does, and the resize nudge below fixes
+     that at the source.
+
+     Verified against stock YouTube on a chaptered video: with this rule gone
+     the chapter rows, widths and the red bar match stock exactly. */
 
   /* No border-radius override: the bar keeps YouTube's own pill ends. That
      only looked wrong while the bar was stretched flush to the player edges,
