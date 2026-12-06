@@ -21,7 +21,7 @@ You need a userscript manager for your browser; pick one of the options below.
 Download `yt-controls-below-video.user.js` first, keeping the `.user.js`
 extension since the manager recognises scripts by it.
 
-<details open>
+<details>
 <summary><b>Safari with Userscripts</b></summary>
 
 1. Install [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)
@@ -46,14 +46,13 @@ alone is not enough, because the script is held in memory.
 2. On Chrome 138 and later with Tampermonkey 5.3 or later, the manager cannot
    run scripts until you enable **Allow User Scripts** in its settings, or turn
    on Developer Mode at `chrome://extensions`. Firefox needs nothing extra.
-3. Drag the downloaded file into the browser window, and the manager will offer
-   to install it. If nothing happens, open the manager's dashboard, create a new
-   script, and paste in the file's contents.
+3. Open the manager's dashboard (click its toolbar icon, then **Dashboard**),
+   click **+** to add a script, delete the placeholder text, paste in the
+   contents of the downloaded `.user.js` file, and save with Ctrl+S
+   (Cmd+S on macOS).
 4. Reload the YouTube tab.
 
 </details>
-
-<br>
 
 Only Safari with Userscripts has been tested so far. The others should work,
 because the script is plain CSS and JavaScript with no browser-specific API,
