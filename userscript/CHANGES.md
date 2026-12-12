@@ -213,6 +213,65 @@ The scrubber needs no measurement, because the bar keeps YouTube's width (2).
 
 Also renamed the unused `evt` parameter to `_evt`.
 
+## 7. Arrow-key seeking: a safety net (JS)
+
+**Symptom:** on Safari, with the bar below the video, `←` and `→` did not seek
+at all. Reported as "without this script it works".
+
+**What the measurement showed** (instrumented page, real key presses):
+
+```text
+K ArrowLeft/37 tgt=#movie_player act=#movie_player dp=0 dt=0.45
+```
+
+The key reached the player element, the video kept playing, and **nothing**
+called `preventDefault`: YouTube's own handler never acted, and no other layer
+of the page seeked either.
+
+**What gates the seek.** YouTube has two keyboard layers. The player's own
+service (`new Pmb(...)`) is attached to `#movie_player` only, so it sees a key
+press only when the press lands inside the player element. Its seek path is
+gated by one predicate, `api.Di()`, which in `base.js` is
+
+```text
+not (config.Na or config.disableSeek)
+not ad-presenting, not unloaded, not live-without-DVR, not (app.Wm() and type!=3)
+```
+
+Every term is **player state**. There is no layout, size or position term, so
+no CSS in this script can flip it.
+
+**Could not reproduce.** Four instrumented runs on the failing machine, all of
+which seeked correctly: script CSS on and off, focus on the player and on
+`body`, key sent to the player root, to a button inside it, and to `body`
+(`d=5.0`, `preventDefault` set). One run reproduced the failure and could not be
+made to do so again. So the cause is a transient player state, not the bar's
+position.
+
+**Fix: a net, not a cause.** 120ms after an arrow / `j` / `l` key, if
+`currentTime` has not moved, the script seeks itself with the public
+`seekTo`. YouTube's own seek changes `currentTime` immediately, so the net
+cannot fire twice when YouTube works. It also stands down when
+
+* the event was `preventDefault`ed,
+* the video is live (`duration` not finite) or not loaded (`readyState === 0`),
+* a seek is already in progress,
+* the key was aimed at a text field, `.ytp-popup`, or a `menu`/`listbox`/`dialog`
+  — there the arrows move a selection and the video legitimately stays still,
+* alt/ctrl/meta is held.
+
+**Verified** in headless WebKit and Chromium on a real watch page, video paused
+so that only a seek can move the clock:
+
+| case | result |
+|---|---|
+| real `→` / `←` (YouTube handles it) | `+5.00` / `-5.00`, no double seek |
+| silent handler (`keyCode` 0, `evt.code` intact) `→` / `←` / `l` | `+5.00` / `-5.00` / `+10.00` |
+
+**Rejected:** handling the keys unconditionally (double seek whenever YouTube
+also works); continuing to look for a CSS cause (the gate has no layout term);
+doing nothing (the failure is real, even if rare).
+
 ---
 
 ## Re-applying after an upstream update

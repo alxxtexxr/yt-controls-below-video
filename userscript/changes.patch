@@ -196,10 +196,57 @@
        }
      } catch (e) { console.log(e) }
  
-@@ -186,4 +313,5 @@
+@@ -186,4 +313,52 @@
  
    document.addEventListener('yt-navigate-finish', main, false);
    document.addEventListener('yt-page-data-fetched', main, false);
 +  window.addEventListener('resize', main, { passive: true });
++
++  /* === 矢印キーでシークできないときの保険 ===
++
++     YouTube's own arrow-key seeking lives in the player's keyboard service,
++     which is attached to the #movie_player element. It can stay silent: seen
++     once on Safari, where the keydown did reach the player (target
++     #movie_player) and YouTube neither seeked nor called preventDefault, so no
++     layer of the page moved the video. That state is not reproducible and the
++     check that gates the seek is a player-state test (ad presenting, video not
++     loaded, live without DVR), so no CSS here can cause or fix it.
++
++     Rather than guess at a cause we cannot reproduce, add a net. 120ms after
++     the key, if the video has not moved at all, seek ourselves. When YouTube
++     works, currentTime has already changed and this does nothing, so it can
++     never seek twice. Keys and steps match YouTube's own: arrows 5s, j/l 10s,
++     scaled by playback rate. */
++  const KEY_STEP = {
++    ArrowLeft: -5, ArrowRight: 5, KeyJ: -10, KeyL: 10, j: -10, l: 10,
++  };
++
++  // Never seek on keys meant for a text field or an open menu: there the arrow
++  // keys move a selection, the video stays still, and the net would fire.
++  const KEY_FALLBACK_SKIP = 'input, textarea, select, [contenteditable=""], ' +
++    '[contenteditable="true"], .ytp-popup, [role="menu"], [role="listbox"], [role="dialog"]';
++
++  function keyboardSeekFallback(evt) {
++    const step = KEY_STEP[evt.code] !== undefined ? KEY_STEP[evt.code] : KEY_STEP[evt.key];
++    if (step === undefined) return;
++    if (evt.altKey || evt.ctrlKey || evt.metaKey) return;
++    if (evt.target instanceof Element && evt.target.closest(KEY_FALLBACK_SKIP)) return;
++
++    const player = document.getElementById('movie_player');
++    const video = player && player.querySelector('video');
++    if (!player || !video) return;
++
++    const before = video.currentTime;
++    setTimeout(() => {
++      if (evt.defaultPrevented) return; // somebody handled it
++      if (video.currentTime !== before) return; // YouTube seeked
++      if (!video.isConnected || video.seeking) return;
++      if (!Number.isFinite(video.duration) || video.readyState === 0) return; // live / not loaded
++      const target = before + step * (video.playbackRate || 1);
++      player.seekTo(Math.min(Math.max(target, 0), video.duration), true);
++    }, 120);
++  }
++
++  document.addEventListener('keydown', keyboardSeekFallback, false);
  })();
 \ No newline at end of file
